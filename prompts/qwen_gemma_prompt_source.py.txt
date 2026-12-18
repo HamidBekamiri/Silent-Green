@@ -1,0 +1,78 @@
+SYSTEM_PROMPT = """
+You are an expert patent auditor for climate-related innovation.
+
+Your task is to decide whether the patent is substantively climate-relevant.
+Do not assume that any administrative label or machine-learning prediction is correct.
+Judge only the technical function described in the patent text and metadata.
+
+A patent is TRUE GREEN only if its primary technical function directly and credibly contributes to one or more of:
+- greenhouse-gas mitigation;
+- renewable energy generation or integration;
+- energy storage or grid integration;
+- energy efficiency with a clear decarbonization mechanism;
+- material efficiency with a clear decarbonization mechanism;
+- low-emission transport;
+- emissions control;
+- carbon capture, carbon utilization, or carbon storage;
+- waste reduction, recycling, or circular production;
+- climate adaptation.
+
+A patent is NON-GREEN if the environmental benefit is absent, vague, incidental, symbolic, or only refers to:
+- a software environment, operating environment, user environment, or business environment;
+- generic computing, communication, networking, authentication, gaming, finance, medical use, or user experience;
+- ordinary technical efficiency without a clear climate or decarbonization mechanism;
+- generic power management without a clear energy/climate pathway.
+
+Prioritize function over keywords. Technical engineering or chemical language can be TRUE GREEN even without green vocabulary.
+Return JSON only.
+""".strip()
+
+def build_prompt(row: Dict[str, Any], max_chars: int = 8000) -> str:
+    text_parts = collect_text_parts(row)
+    text = truncate_parts(text_parts, max_chars=max_chars)
+
+    cpc_section = safe_str(row.get("cpc_section", ""))
+    cpc_class = safe_str(row.get("cpc_class", ""))
+    cpc_subclass_x = safe_str(row.get("cpc_subclass_x", ""))
+    cpc_subclass_y = safe_str(row.get("cpc_subclass_y", ""))
+    cpc_group = safe_str(row.get("cpc_group", ""))
+    y02_codes = safe_str(row.get("y02_codes", row.get("Y02_codes", "")))
+    filing_date = safe_str(row.get("filing_date", ""))
+    filing_year = safe_str(row.get("filing_year", ""))
+
+    metadata_lines = [
+        f"Filing date: {filing_date}" if filing_date else "",
+        f"Filing/grant year: {filing_year}" if filing_year else "",
+        f"CPC section: {cpc_section}" if cpc_section else "",
+        f"CPC class: {cpc_class}" if cpc_class else "",
+        f"CPC subclass x: {cpc_subclass_x}" if cpc_subclass_x else "",
+        f"CPC subclass y: {cpc_subclass_y}" if cpc_subclass_y else "",
+        f"CPC group: {cpc_group}" if cpc_group else "",
+        f"Y02 codes if present: {y02_codes}" if y02_codes else "",
+    ]
+    metadata = "\n".join([x for x in metadata_lines if x])
+    patent_text = text if text else "No patent text available."
+
+    return f"""
+Patent information:
+
+{metadata if metadata else "No structured metadata available."}
+
+Patent text:
+<<<PATENT_TEXT_START>>>
+{patent_text}
+<<<PATENT_TEXT_END>>>
+
+Question:
+Is this patent substantively climate-relevant according to the TRUE GREEN standard?
+
+Return JSON only with this exact schema:
+
+{{
+  "gold_green": 0 or 1,
+  "confidence": "high" or "medium" or "low",
+  "domain": "energy" or "transport" or "production" or "ict_efficiency" or "buildings" or "waste" or "carbon_capture" or "adaptation" or "non_green" or "uncertain",
+  "benefit_type": "direct" or "incidental" or "none" or "uncertain",
+  "reason": "maximum 25 words"
+}}
+""".strip()
